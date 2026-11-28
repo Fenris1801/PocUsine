@@ -1,0 +1,85 @@
+# Banc moteur simulé — rejeu du dataset UOEMD-VAFCVS (Mendeley, DOI 10.17632/msxs4vj48g.1)
+#
+# Le dataset est enregistré à 42 kHz. Chaque capteur simulé ci-dessous ré-échantillonne
+# le signal à SA cadence réelle (avec filtre anti-repliement), puis le quantifie à SA
+# résolution réelle, comme le ferait le composant physique branché sur l'Arduino.
+
+source_rate: 42000        # Hz, fréquence d'acquisition du dataset
+default_scenario: null    # nom de fichier sans .csv (ex: HH-1-0) ; null = premier fichier trouvé
+timestamp: false          # true => chaque ligne = "t_secondes,valeur" au lieu de "valeur"
+control_port: 5000        # port de contrôle (changement de scénario à chaud)
+seed: null                # graine du bruit capteur (entier pour un rejeu reproductible)
+
+# Champs d'un capteur :
+#   column      nom (ou index 0..4) de la colonne du CSV
+#   port        port TCP = le "fil" du capteur
+#   rate        cadence de sortie du composant réel (Hz)
+#   mode        resample : ré-échantillonnage polyphasé avec filtre anti-repliement (capteurs rapides)
+#               average  : moyenne sur la fenêtre de conversion (capteurs lents, ex. thermomètre)
+#   resolution  pas de quantification (1 LSB) en unité physique
+#   range       plage de mesure ; au-delà, le capteur sature
+#   noise_std   bruit propre au capteur (écart-type, unité physique)
+#   fifo        nb d'échantillons envoyés par paquet (comme la FIFO matérielle du composant)
+#   output      physical : valeur en unité physique (quantifiée)
+#               raw      : code brut entier (LSB / pas d'ADC) que l'Arduino doit convertir
+
+sensors:
+  - name: accel1
+    model: "ADXL345 (I2C/SPI, ±16 g full-res, ODR max 3200 Hz)"
+    column: "Accelerometer 1 (m/s^2)"
+    port: 5001
+    rate: 3200
+    mode: resample
+    resolution: 0.0383      # 3.9 mg/LSB
+    range: [-156.9, 156.9]  # ±16 g
+    noise_std: 0.04         # ~1 LSB
+    fifo: 32                # FIFO matérielle de 32 échantillons
+    output: physical
+
+  - name: accel2
+    model: "ADXL345 (I2C/SPI, ±16 g full-res, ODR max 3200 Hz)"
+    column: "Accelerometer 2 (m/s^2)"
+    port: 5002
+    rate: 3200
+    mode: resample
+    resolution: 0.0383
+    range: [-156.9, 156.9]
+    noise_std: 0.04
+    fifo: 32
+    output: physical
+
+  - name: accel3
+    model: "ADXL345 (I2C/SPI, ±16 g full-res, ODR max 3200 Hz)"
+    column: "Accelerometer 3 (m/s^2)"
+    port: 5003
+    rate: 3200
+    mode: resample
+    resolution: 0.0383
+    range: [-156.9, 156.9]
+    noise_std: 0.04
+    fifo: 32
+    output: physical
+
+  - name: microphone
+    model: "Micro électret + MAX4466 sur ADC 10 bits 0-5 V de l'Arduino"
+    column: "Microphone (V)"
+    port: 5004
+    rate: 8000              # analogRead() d'un Uno plafonne vers ~9 kHz
+    mode: resample
+    resolution: 0.0048828   # 5 V / 1024
+    range: [0.0, 5.0]
+    noise_std: 0.0
+    fifo: 64
+    output: physical
+
+  - name: temperature
+    model: "DS18B20 (1-Wire, 12 bits, conversion 750 ms)"
+    column: "Temperature (Celsius)"
+    port: 5005
+    rate: 1
+    mode: average
+    resolution: 0.0625      # 1/16 °C
+    range: [-55.0, 125.0]
+    noise_std: 0.0
+    fifo: 1
+    output: physical

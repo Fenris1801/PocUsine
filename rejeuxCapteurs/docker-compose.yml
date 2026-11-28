@@ -1,0 +1,15 @@
+services:
+  motor-bench:
+    build: .
+    volumes:
+      - ./data:/data:ro            # déposer ici les CSV du dataset (HH-1-0.csv, ...)
+      # - ./config.yaml:/app/config.yaml:ro   # pour modifier la config sans rebuild
+    environment:
+      - SCENARIO=                  # vide = premier fichier trouvé
+    ports:
+      - "5000:5000"                # contrôle, accessible depuis l'hôte
+      # Les ports capteurs ne sont volontairement pas publiés : ce sont des "fils"
+      # que seul l'Arduino utilise. Décommente pour déboguer depuis l'hôte.
+      # - "5001-5005:5001-5005"
+
+  # Pour lancer le simulateur avec l'edge, utilise le docker-compose.yml à la racine du projet.
