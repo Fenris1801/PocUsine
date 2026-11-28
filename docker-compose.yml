@@ -1,0 +1,39 @@
+# PocUsine : banc complet de test (capteurs simulés -> edge)
+#
+#   mkdir rejeuxCapteurs/data && cp /chemin/vers/dataset/*.csv rejeuxCapteurs/data/
+#   docker compose up --build
+#
+# Changer de scénario à chaud : nc localhost 5000  puis  scenario SW-1-0
+
+name: pocusine
+
+services:
+  # Capteurs simulés : rejoue le dataset sur un port TCP par capteur ("fil")
+  motor-bench:
+    build: ./rejeuxCapteurs
+    volumes:
+      - ./rejeuxCapteurs/data:/data:ro
+    environment:
+      - SCENARIO=                  # vide = premier fichier trouvé
+      - LOG_LEVEL=INFO
+    ports:
+      - "5000:5000"                # contrôle, accessible depuis l'hôte
+      # - "5001-5005:5001-5005"    # fils capteurs, à décommenter pour déboguer depuis l'hôte
+    healthcheck:                   # l'edge attend que le port de contrôle réponde
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 5000), 1)"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  # Edge (Raspberry Pi / Arduino) : lit les fils de motor-bench et passe les blocs au traitement
+  edge:
+    build: ./edge
+    depends_on:
+      motor-bench:
+        condition: service_healthy
+    environment:
+      - SOURCE=simulated
+      - BENCH_HOST=motor-bench
+      - LOG_LEVEL=INFO             # DEBUG pour voir chaque bloc reçu
+    # volumes:
+    #   - ./edge/config.yaml:/app/config.yaml:ro   # pour modifier la config sans rebuild

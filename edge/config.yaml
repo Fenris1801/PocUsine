@@ -1,0 +1,61 @@
+# Edge : acquisition des capteurs câblés.
+#
+# source: simulated  -> lit les "fils" TCP du service rejeuxCapteurs (motor-bench)
+# source: hardware   -> lit le vrai matériel (IO-Link / IEPE), drivers à compléter
+source: simulated
+
+simulated:
+  host: motor-bench        # nom du service docker ; "localhost" hors Docker
+  timestamp: false         # doit correspondre à "timestamp" dans rejeuxCapteurs/config.yaml
+  reconnect_delay: 2.0     # s, attente avant de retenter une connexion perdue
+
+# Champs d'un capteur :
+#   name        identifiant du capteur (repris dans chaque bloc produit)
+#   interface   iolink : capteur lent, données process cycliques (thermomètre...)
+#               iepe   : capteur piézo rapide, signal analogique échantillonné (accéléromètre, micro)
+#   unit        unité physique des valeurs produites
+#   rate        cadence d'échantillonnage (Hz)
+#   block_size  nb d'échantillons regroupés par bloc envoyé au traitement
+#   sim         paramètres du mode simulated (port TCP du fil)
+#   hw          paramètres du mode hardware (voir acquisition/iolink.py et acquisition/iepe.py)
+
+sensors:
+  - name: accel1
+    interface: iepe
+    unit: m/s^2
+    rate: 3200
+    block_size: 32
+    sim: { port: 5001 }
+    hw: { board: 0, channel: 0, sensitivity_mv_per_g: 100.0 }
+
+  - name: accel2
+    interface: iepe
+    unit: m/s^2
+    rate: 3200
+    block_size: 32
+    sim: { port: 5002 }
+    hw: { board: 0, channel: 1, sensitivity_mv_per_g: 100.0 }
+
+  - name: accel3
+    interface: iepe
+    unit: m/s^2
+    rate: 3200
+    block_size: 32
+    sim: { port: 5003 }
+    hw: { board: 1, channel: 0, sensitivity_mv_per_g: 100.0 }
+
+  - name: microphone
+    interface: iepe
+    unit: V
+    rate: 8000
+    block_size: 64
+    sim: { port: 5004 }
+    hw: { board: 1, channel: 1, sensitivity_mv_per_g: null }   # null = on garde la tension brute
+
+  - name: temperature
+    interface: iolink
+    unit: degC
+    rate: 1
+    block_size: 1
+    sim: { port: 5005 }
+    hw: { master: "http://192.168.1.250", port: 1, scale: 0.1, offset: 0.0 }
