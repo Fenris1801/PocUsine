@@ -10,6 +10,6 @@ services:
       - "5000:5000"                # contrôle, accessible depuis l'hôte
       # Les ports capteurs ne sont volontairement pas publiés : ce sont des "fils"
       # que seul l'Arduino utilise. Décommente pour déboguer depuis l'hôte.
-      # - "5001-5005:5001-5005"
+      - "5001-5005:5001-5005"
 
   # Pour lancer le simulateur avec l'edge, utilise le docker-compose.yml à la racine du projet.

@@ -18,7 +18,7 @@ services:
       - LOG_LEVEL=INFO
     ports:
       - "5000:5000"                # contrôle, accessible depuis l'hôte
-      # - "5001-5005:5001-5005"    # fils capteurs, à décommenter pour déboguer depuis l'hôte
+      - "5001-5005:5001-5005"    # fils capteurs, à décommenter pour déboguer depuis l'hôte
     healthcheck:                   # l'edge attend que le port de contrôle réponde
       test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 5000), 1)"]
       interval: 2s
