@@ -1,4 +1,8 @@
 pyyaml>=6.0
+numpy>=1.26         # DSP du processing (FFT, indicateurs)
+scipy>=1.11         # filtres Butterworth, kurtosis, find_peaks
+rich>=13.0          # tableau live de view.py (mode VIEW=1)
+paho-mqtt>=2.0      # publication des résumés vers le Fog (sink.py)
 # Matériel réel, à décommenter sur le Raspberry Pi selon le montage choisi :
 # daqhats>=1.4      # carte IEPE MCC 172 (Measurement Computing)
 # aiohttp>=3.9      # maître IO-Link avec interface REST/JSON (ex. ifm IoT-Core)

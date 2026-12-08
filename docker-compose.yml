@@ -25,7 +25,7 @@ services:
       timeout: 2s
       retries: 30
 
-  # Edge (Raspberry Pi / Arduino) : lit les fils de motor-bench et passe les blocs au traitement
+  # Edge (Raspberry Pi / Arduino) : lit les fils de motor-bench, traite, et publie les résumés au Fog.
   edge:
     build: ./edge
     depends_on:
@@ -34,6 +34,9 @@ services:
     environment:
       - SOURCE=simulated
       - BENCH_HOST=motor-bench
-      - LOG_LEVEL=INFO             # DEBUG pour voir chaque bloc reçu
+      - MACHINE=M01               # un edge = une machine (identifiant repris dans le topic MQTT)
+      - FOG_HOST=mosquitto        # défini -> l'edge publie vers le Fog ; retirer -> l'edge logge
+      - FOG_TOPIC_BASE=usine/ligne1
+      - LOG_LEVEL=INFO            # DEBUG pour voir chaque bloc reçu
     # volumes:
     #   - ./edge/config.yaml:/app/config.yaml:ro   # pour modifier la config sans rebuild

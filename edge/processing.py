@@ -163,13 +163,20 @@ def stale_sensors(max_age: float = 5.0) -> list[str]:
 
 
 VIEW = os.getenv("VIEW") == "1"
+_sink = None
 
 async def publish(summary: dict) -> None:
     if VIEW:
         view.record(summary)
         return
-    # TODO(fog) : publication MQTT QoS 1 (topic par machine/capteur) + buffer disque 24 h
-    log.info("%s", summary)
+    if os.getenv("FOG_HOST"):                 # un broker Fog est configuré -> publication MQTT
+        global _sink
+        if _sink is None:
+            from sink import FogSink
+            _sink = FogSink()
+        _sink.publish(summary)
+        return
+    log.info("%s", summary)                   # hors Docker, sans Fog : on logge simplement
 
 
 async def handle(block: SampleBlock) -> None:
