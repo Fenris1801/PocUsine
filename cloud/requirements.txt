@@ -1,0 +1,2 @@
+pyyaml>=6.0
+paho-mqtt>=2.0     # réception MQTT des rapports/événements publiés par les Fogs (TLS en prod)

@@ -1,0 +1,26 @@
+# Cloud : étage usine, consomme ce que publient les Fogs de la ligne.
+#
+# source: mqtt      -> s'abonne au broker Cloud où publient les Fogs (chemin réel)
+# source: simulated -> fabrique des rapports en interne (faux Fog, tourne sans rien)
+source: simulated
+
+ingestion:
+  reconnect_delay: 2.0
+  mqtt:
+    host: mosquitto              # broker Cloud (en PoC : le même broker local que les edges)
+    port: 1883
+    topic_base: usine/cloud      # le Fog publie sur {topic_base}/{agregats|evenements}/{machine}
+    # topic: usine/cloud/#       # abonnement (défaut : {topic_base}/#)
+  simulated:
+    machines: 3                  # nb de machines dont on simule les rapports
+    cadence: 5.0                 # un agrégat par machine toutes les ~5 s (démo ; 60 s en vrai)
+    window_s: 60.0               # taille de la fenêtre annoncée dans les rapports
+    anomaly_every: 30.0          # une anomalie toutes les ~30 s en moyenne
+
+# Ingestion / stockage : point d'entrée unique de contrôle qualité (§5.1, §6.2).
+storage:
+  mode: log                      # log (démo, écrit dans les logs) | timeseries/lake (à écrire)
+  dedup_max: 100000              # nb de clés gardées pour le dédoublonnage (machine, fenêtre)
+
+monitoring:
+  period_s: 10                   # affichage du débit ingéré et de la santé toutes les 10 s
