@@ -1,0 +1,38 @@
+# Fog : une passerelle par ligne de production.
+#
+# source: mqtt      -> s'abonne au broker local où publient les edges (chemin réel)
+# source: simulated -> fabrique des messages en interne (faux edge, tourne sans rien)
+source: simulated
+
+ingestion:
+  reconnect_delay: 2.0
+  mqtt:
+    host: mosquitto              # broker MQTT local hébergé sur le Fog
+    port: 1883
+    topic_base: usine/ligne1     # l'edge publie sur {topic_base}/{machine}/{capteur}/features
+    # topic: usine/ligne1/+/+/features   # abonnement (défaut : {topic_base}/+/+/features)
+  simulated:
+    machines: 3                  # nb de machines simulées sur la ligne
+    cadence: 1.0                 # résumés/s et par capteur (comme l'edge : 1 par seconde)
+    anomaly_every: 25.0          # un scénario de défaut toutes les ~25 s en moyenne
+
+# Seuils de détection = valeurs de départ (le "validity frame" du rapport §2.2),
+# à affiner par apprentissage. Ils portent sur les indicateurs calculés par l'edge.
+analysis:
+  kurtosis_shock: 6.0            # kurtosis au-delà duquel on parle de chocs (roulement)
+  velocity_warn: 4.5            # mm/s, limite zone B ISO 20816 (velocity_rms_mm_s)
+  temp_slope_warn: 6.0          # °C/min soutenu = dérive thermique suspecte (slope_per_min)
+  current_nominal: 0.0          # A, courant nominal ; 0 = pas de capteur courant -> détecteur off
+  current_dev_warn: 0.15        # écart relatif au nominal
+  fault_alert: 0.6              # seuil d'alerte sur le score de défaut
+  conflict_health_check: 0.5    # conflit au-delà -> health check plutôt qu'alerte
+
+reporting:
+  window_s: 60                  # agrégats par fenêtre d'une minute (§5.3)
+
+cloud:
+  mode: log                     # log (démo, écrit dans les logs) | mqtt (publication réelle)
+  host: ""                      # broker Cloud
+  port: 8883                    # MQTT sur TLS
+  topic_base: usine/cloud
+  buffer_max: 100000            # taille max du buffer store-and-forward (messages)

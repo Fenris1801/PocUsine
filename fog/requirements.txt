@@ -1,0 +1,3 @@
+pyyaml>=6.0
+paho-mqtt>=2.0     # réception MQTT depuis les edges + publication Cloud (TLS)
+# pyds>=1.3.0      # fusion Dempster-Shafer en production (voir analysis.py)

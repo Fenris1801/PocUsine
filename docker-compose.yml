@@ -40,3 +40,23 @@ services:
       - LOG_LEVEL=INFO            # DEBUG pour voir chaque bloc reçu
     # volumes:
     #   - ./edge/config.yaml:/app/config.yaml:ro   # pour modifier la config sans rebuild
+
+  # Fog (passerelle par ligne) : reçoit les résumés par MQTT, analyse, prépare les rapports pour le Cloud.
+  # Pour le faire tourner seul sans edge ni broker : SOURCE=simulated (faux edge interne).
+  fog:
+    build: ./fog
+    depends_on:
+      - mosquitto
+    environment:
+      - SOURCE=mqtt              # chemin réel ; SOURCE=simulated pour le faux edge
+      - LOG_LEVEL=INFO           # DEBUG pour voir chaque message reçu
+    # volumes:
+    #   - ./fog/config.yaml:/app/config.yaml:ro
+
+  # Broker MQTT local hébergé sur le Fog : transporte les résumés edge -> Fog.
+  mosquitto:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+    ports:
+      - "1883:1883"              # accessible depuis l'hôte (ex. mosquitto_sub pour déboguer)
