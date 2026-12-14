@@ -93,7 +93,7 @@ class MqttCloudFeed(Receiver):
         self._loop = asyncio.get_running_loop()
         self._queue = asyncio.Queue(maxsize=10000)
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-        client.on_connect = lambda c, u, flags, rc, props: c.subscribe(self.topic)
+        client.on_connect = lambda c, u, flags, rc, props: c.subscribe(self.topic, qos=1)
         client.on_message = self._on_message
         # TODO(transport) : TLS 1.3 + certificats par nœud
         #   client.tls_set(ca_certs=..., certfile=..., keyfile=...)

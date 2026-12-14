@@ -8,9 +8,8 @@ Chaque message reçu d'un Fog traverse ici trois contrôles avant d'être « sto
                             un même message peut arriver deux fois (rejeu après
                             coupure). On l'élimine par la clé (machine, fenêtre)
                             pour un agrégat, (machine, t, type) pour un événement.
-  3. stockage             — en prod : base de séries temporelles (données chaudes),
-                            data lake (brut), data warehouse (KPI) (§6.2). Ici, en
-                            mode `log`, on écrit simplement une ligne.
+  3. stockage             — agrégats dans MongoDB ou, en mode `log`, une ligne dans
+                            les logs. Les événements restent loggés.
 
 Le jumeau numérique garde en mémoire le dernier état connu de chaque machine
 (santé, croyance de défaut, conflit, dernières stats capteurs, dernier événement).
@@ -20,8 +19,10 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import os
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 
 from ingestion import CloudMessage
 
@@ -46,11 +47,42 @@ class MachineState:
 class JumeauxNumerique:
     def __init__(self, cfg: dict):
         st = cfg.get("storage", {})
-        self.store_mode = st.get("mode", "log")          # log (démo) | timeseries/lake (TODO)
+        self.store_mode = os.getenv("STORAGE_MODE", st.get("mode", "log"))
         self.dedup_max = int(st.get("dedup_max", 100000))
         self._seen: set = set()                           # clés déjà vues (dédoublonnage)
         self._seen_order: deque = deque()                 # pour borner la mémoire du dédoublonnage
         self.machines: dict[str, MachineState] = {}
+        self._mongo_client = None
+        self._aggregates = None
+
+        if self.store_mode == "mongodb":
+            from pymongo import ASCENDING, MongoClient
+
+            mongo = st.get("mongodb", {})
+            uri = os.getenv("MONGODB_URI", mongo.get("uri", "mongodb://localhost:27017"))
+            database = os.getenv("MONGODB_DATABASE", mongo.get("database", "pocusine"))
+            collection = os.getenv(
+                "MONGODB_AGGREGATES_COLLECTION",
+                mongo.get("aggregates_collection", "aggregates"),
+            )
+            timeout_ms = int(mongo.get("server_selection_timeout_ms", 5000))
+            self._mongo_client = MongoClient(uri, serverSelectionTimeoutMS=timeout_ms)
+            try:
+                self._aggregates = self._mongo_client[database][collection]
+                self._aggregates.create_index(
+                    [("machine", ASCENDING), ("window_start", ASCENDING)],
+                    unique=True,
+                )
+                self._aggregates.create_index([("window_start", -1)])
+            except Exception:
+                self._mongo_client.close()
+                raise
+        elif self.store_mode != "log":
+            raise ValueError(f"mode de stockage inconnu : {self.store_mode!r} (attendu : log | mongodb)")
+
+    def close(self) -> None:
+        if self._mongo_client is not None:
+            self._mongo_client.close()
 
     # --- API appelée par le pipeline de consommation (cloud.py) -------------
 
@@ -68,9 +100,9 @@ class JumeauxNumerique:
         if key in self._seen:
             log.debug("doublon ignoré : %s", key)
             return "duplicate"
-        self._remember(key)
-        self._apply_agregat(msg)
         self._store(msg)
+        self._apply_agregat(msg)
+        self._remember(key)
         return "stored"
 
     def _ingest_event(self, event: dict, machine: str, received_at: float) -> str:
@@ -81,9 +113,9 @@ class JumeauxNumerique:
         if key in self._seen:
             log.debug("doublon ignoré : %s", key)
             return "duplicate"
-        self._remember(key)
-        self._apply_evenement(msg)
         self._store(msg)
+        self._apply_evenement(msg)
+        self._remember(key)
         return "stored"
 
     def state(self, machine: str) -> MachineState | None:
@@ -91,6 +123,52 @@ class JumeauxNumerique:
 
     def snapshot(self) -> dict[str, MachineState]:
         return dict(self.machines)
+
+    def dashboard_snapshot(self) -> list[dict]:
+        machines = {name: asdict(state) for name, state in self.machines.items()}
+        if self._aggregates is not None:
+            cursor = self._aggregates.find({}, {"_id": 0}).sort("window_start", -1).limit(500)
+            for document in cursor:
+                machine = document.get("machine")
+                if not machine:
+                    continue
+                current = machines.get(machine)
+                if current is not None and current["aggregates"] > 0:
+                    continue
+                received_at = float(document.get("received_at", document["window_start"]))
+                machines[machine] = {
+                    "machine": machine,
+                    "health": document.get("health", 100),
+                    "belief_fault": document.get("belief_fault", 0.0),
+                    "conflict": document.get("conflict", 0.0),
+                    "status": current["status"] if current else document.get("status", "inconnu"),
+                    "sensors": document.get("sensors", {}),
+                    "last_window_start": document["window_start"],
+                    "last_update": max(current["last_update"], received_at) if current else received_at,
+                    "aggregates": current["aggregates"] if current else 0,
+                    "events": current["events"] if current else 0,
+                }
+        return [machines[name] for name in sorted(machines)]
+
+    def machine_history(self, machine: str, limit: int = 60) -> list[dict]:
+        if self._aggregates is None:
+            return []
+
+        cursor = (
+            self._aggregates.find(
+                {"machine": machine},
+                {"_id": 0, "window_start": 1, "sensors": 1},
+            )
+            .sort("window_start", -1)
+            .limit(max(1, min(limit, 120)))
+        )
+        return [
+            {
+                "window_start": document["window_start"],
+                "sensors": document.get("sensors", {}),
+            }
+            for document in reversed(list(cursor))
+        ]
 
     # --- contrôle de schéma -------------------------------------------------
 
@@ -100,7 +178,11 @@ class JumeauxNumerique:
         if not isinstance(p, dict) or not msg.machine or msg.machine == "?":
             return False
         if msg.kind == "agregat":
-            return "window_start" in p and isinstance(p.get("sensors"), dict)
+            window_start = p.get("window_start")
+            return (isinstance(window_start, (int, float))
+                    and not isinstance(window_start, bool)
+                    and math.isfinite(window_start)
+                    and isinstance(p.get("sensors"), dict))
         if msg.kind == "evenement":
             return "t" in p and "type" in p
         return False
@@ -162,8 +244,28 @@ class JumeauxNumerique:
             log.info("STORE %-9s %s : %s", msg.kind, msg.machine,
                      json.dumps(msg.payload, ensure_ascii=False))
             return
-        # TODO(stockage) : router selon la nature de la donnée (§6.2)
-        #   - agrégats 1 min / événements -> base de séries temporelles (TimescaleDB)
-        #   - extraits bruts / jeux de réentraînement -> data lake (objet S3, Parquet)
-        #   - KPI métier -> data warehouse (PostgreSQL, schéma en étoile)
-        raise NotImplementedError("stockage réel à écrire (mode storage.mode)")
+        if msg.kind == "evenement":
+            log.info("STORE evenement %s : %s", msg.machine,
+                     json.dumps(msg.payload, ensure_ascii=False))
+            return
+        if self._aggregates is None:
+            raise RuntimeError("collection MongoDB des agrégats non initialisée")
+
+        window_start = float(msg.payload["window_start"])
+        document = dict(msg.payload)
+        document["machine"] = msg.machine
+        document["window_start"] = window_start
+        document["received_at"] = msg.received_at
+        state = self.machines.get(msg.machine)
+        document["status"] = state.status if state else "inconnu"
+        for event in msg.payload.get("events", []):
+            if event.get("type") == "changement_statut":
+                document["status"] = event.get("to", document["status"])
+        result = self._aggregates.replace_one(
+            {"machine": msg.machine, "window_start": window_start},
+            document,
+            upsert=True,
+        )
+        action = "inséré" if result.upserted_id is not None else "mis à jour"
+        log.info("STORE agrégat MongoDB %s fenêtre %.3f (%s)",
+                 msg.machine, window_start, action)

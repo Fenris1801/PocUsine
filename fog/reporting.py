@@ -24,6 +24,7 @@ log = logging.getLogger("fog.reporting")
 
 @dataclass(slots=True)
 class SensorStats:
+    unit: str = ""
     count: int = 0
     good: int = 0
     _sum: float = 0.0
@@ -44,7 +45,8 @@ class SensorStats:
             return {}
         mean = self._sum / self.count
         var = max(0.0, self._sum2 / self.count - mean * mean)
-        return {"mean": round(mean, 3), "min": round(self.vmin, 3), "max": round(self.vmax, 3),
+        return {"unit": self.unit, "mean": round(mean, 3),
+                "min": round(self.vmin, 3), "max": round(self.vmax, 3),
                 "std": round(math.sqrt(var), 3), "count": self.count, "good": self.good}
 
 
@@ -75,7 +77,9 @@ class _MachineWindow:
         value = msg.features.get("rms", msg.features.get("value"))
         if value is None:
             return
-        self.sensors.setdefault(msg.sensor, SensorStats()).add(value, msg.quality == "GOOD")
+        self.sensors.setdefault(msg.sensor, SensorStats(unit=msg.unit)).add(
+            value, msg.quality == "GOOD"
+        )
 
 
 class Reporter:

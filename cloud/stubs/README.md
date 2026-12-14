@@ -10,8 +10,8 @@ Ce dossier est **temporaire**. Il ne contient que le **faux Fog**, à supprimer 
 
 Le reste du Cloud ne dépend **pas** de ce dossier : [`build_receiver`](../ingestion.py) importe `SimulatedCloudFeed` paresseusement, seulement quand `source: simulated`. Supprimer `stubs/` ne casse donc que le mode simulé, pas le module `ingestion` (qui garde le contrat réel : `CloudMessage` + `Receiver` + `decode`, et le driver MQTT).
 
-## Quand le Fog publiera pour de vrai
+## Mode simulé et stockage Cloud
 
-1. côté Fog, remplir le `TODO(transport)` de `fog/CloudPublisher.py` : publier le `Report`/événement en JSON sur `usine/cloud/{agregats|evenements}/{machine}` ;
-2. côté Cloud, passer `source: mqtt` dans [`../config.yaml`](../config.yaml) — le driver `MqttCloudFeed` est déjà prêt ;
-3. **supprimer ce dossier `stubs/`** et le `if source == "simulated"` de [`build_receiver`](../ingestion.py).
+Le Compose utilise le vrai chemin MQTT entre Fog et Cloud. Le Cloud peut aussi rester en `source: simulated` pour tester le traitement sans Fog. Dans le Compose, `STORAGE_MODE=mongodb` persiste les agrégats ; `storage.mode: log` reste disponible pour un lancement local sans MongoDB. Les événements sont loggés, pas persistés dans la collection d'agrégats.
+
+Le dossier `stubs/` peut être supprimé si le mode simulé n'est plus nécessaire.

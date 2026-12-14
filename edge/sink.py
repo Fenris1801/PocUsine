@@ -16,7 +16,7 @@ Réglages par variables d'environnement (comme VIEW) :
     FOG_TOPIC_BASE  défaut usine/ligne1
     FOG_QOS         défaut 1 (au moins une fois)
 
-TODO(résilience) : buffer disque 24 h pour survivre à un redémarrage de l'edge
+TODO(résilience) : buffer disque 24 h (moins, vu avec rocher à l'oral haha) pour survivre à un redémarrage de l'edge
 et rejouer dans l'ordre à la reconnexion (§5.4). paho ne garde sa file qu'en RAM.
 """
 from __future__ import annotations

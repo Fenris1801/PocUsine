@@ -44,10 +44,10 @@ class SimulatedCloudFeed(Receiver):
             "window_start": now,
             "window_s": self.window_s,
             "sensors": {
-                "accel1": {"mean": round(base + (8.0 if anomalie else 0.0), 3),
+                "accel1": {"unit": "m/s^2", "mean": round(base + (8.0 if anomalie else 0.0), 3),
                            "min": round(base - 0.5, 3), "max": round(base + 1.0, 3),
                            "std": 0.3, "count": 60, "good": 60},
-                "temperature": {"mean": round(random.gauss(60.0, 0.5), 3),
+                "temperature": {"unit": "degC", "mean": round(random.gauss(60.0, 0.5), 3),
                                 "min": 59.0, "max": 61.0, "std": 0.4, "count": 60, "good": 60},
             },
             "health": 55 if anomalie else 100,

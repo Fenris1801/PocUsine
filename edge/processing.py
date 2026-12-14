@@ -92,7 +92,8 @@ class VibChannel:
         }
         if self.unit == "m/s^2":
             ind["velocity_rms_mm_s"] = self._velocity_rms()                  # ISO 20816
-        out = {"sensor": self.name, "t": t, "quality": quality, "indicators": ind}
+        out = {"sensor": self.name, "unit": self.unit, "t": t,
+               "quality": quality, "indicators": ind}
         if VIEW:
             m = (freqs >= self.lo) & (freqs <= self.hi)
             out["spectrum"] = {"freqs": freqs[m].tolist(),
@@ -132,7 +133,8 @@ class SlowChannel:
     def _one(self, v: float, t: float) -> dict:
         quality = "GOOD"
         if not np.isfinite(v) or not (self.lo <= v <= self.hi):
-            return {"sensor": self.name, "t": t, "quality": "BAD", "indicators": {}}
+            return {"sensor": self.name, "unit": self.unit, "t": t,
+                    "quality": "BAD", "indicators": {}}
         self.win.append(v)
         if len(self.win) == 5:                       # rejet AVANT le passe-bas
             med = float(np.median(self.win))
@@ -148,7 +150,7 @@ class SlowChannel:
         if len(self.hist) >= 10:                     # °C/min
             ts, ys = zip(*self.hist)
             slope = float(np.polyfit(np.array(ts) - ts[0], ys, 1)[0] * 60.0)
-        return {"sensor": self.name, "t": t, "quality": quality,
+        return {"sensor": self.name, "unit": self.unit, "t": t, "quality": quality,
                 "indicators": {"value": y, "slope_per_min": slope}}
 
 

@@ -12,6 +12,7 @@ import yaml
 from ingestion import CloudMessage, build_receiver
 from jumeauxNumerique import JumeauxNumerique
 from monitoring import Monitoring
+from web import MonitoringServer
 
 log = logging.getLogger("cloud")
 
@@ -57,15 +58,24 @@ async def main() -> None:
     receiver = build_receiver(cfg)
     twin = JumeauxNumerique(cfg)
     monitoring = Monitoring(cfg)
+    web = MonitoringServer(
+        twin,
+        queue,
+        host=os.environ.get("WEB_HOST", "0.0.0.0"),
+        port=int(os.environ.get("WEB_PORT", "8080")),
+    )
 
     log.info("Cloud démarré (source %s, stockage %s)", cfg.get("source"), twin.store_mode)
-
-    # Si une tâche plante, tout s'arrête avec l'erreur (comme le Fog et l'edge).
-    await asyncio.gather(
-        receiver.run(queue),
-        consume(queue, twin, monitoring),
-        monitor(queue, twin, monitoring),
-    )
+    try:
+        web.start()
+        await asyncio.gather(
+            receiver.run(queue),
+            consume(queue, twin, monitoring),
+            monitor(queue, twin, monitoring),
+        )
+    finally:
+        await asyncio.to_thread(web.close)
+        twin.close()
 
 
 if __name__ == "__main__":

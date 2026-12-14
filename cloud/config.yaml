@@ -19,8 +19,13 @@ ingestion:
 
 # Ingestion / stockage : point d'entrée unique de contrôle qualité (§5.1, §6.2).
 storage:
-  mode: log                      # log (démo, écrit dans les logs) | timeseries/lake (à écrire)
+  mode: log                      # log ou mongodb (les agrégats sont persistés, les événements restent loggés)
   dedup_max: 100000              # nb de clés gardées pour le dédoublonnage (machine, fenêtre)
+  mongodb:
+    uri: mongodb://localhost:27017
+    database: pocusine
+    aggregates_collection: aggregates
+    server_selection_timeout_ms: 5000
 
 monitoring:
   period_s: 10                   # affichage du débit ingéré et de la santé toutes les 10 s

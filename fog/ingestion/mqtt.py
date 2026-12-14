@@ -7,9 +7,9 @@ capteur, et reconstruit un FeatureMessage pour l'analyse.
 Contrat avec l'edge (respecté par edge/sink.py) :
   topic   : {topic_base}/{machine}/{capteur}/features   ex. usine/ligne1/M03/accel1/features
   payload : le résumé edge en JSON, tel quel. Exemples :
-      vibration -> {"sensor":"accel1","t":1796..,"quality":"GOOD",
+  vibration -> {"sensor":"accel1","unit":"m/s^2","t":1796..,"quality":"GOOD",
                     "indicators":{"rms":..,"kurtosis":..,"velocity_rms_mm_s":..,"bands":[..]}}
-      lent      -> {"sensor":"temperature","t":1796..,"quality":"GOOD",
+  lent      -> {"sensor":"temperature","unit":"degC","t":1796..,"quality":"GOOD",
                     "indicators":{"value":..,"slope_per_min":..}}
 
 paho-mqtt est importé paresseusement (dans open()) : tant qu'on reste en
@@ -66,6 +66,7 @@ def decode(topic: str, payload: bytes | str, machine_index: int = -3) -> Feature
         quality=summary.get("quality", "GOOD"),
         features=indicators,
         state=summary.get("state", "production"),
+        unit=str(summary.get("unit", "")),
     )
 
 

@@ -32,6 +32,7 @@ class FeatureMessage:
     quality: str                    # "GOOD" | "SUSPECT" | "BAD"  (qualification faite sur l'edge, §4.3)
     features: dict[str, float] = field(default_factory=dict)
     state: str = "production"       # état machine au moment de la fenêtre : arret | demarrage | production
+    unit: str = ""                  # unité des valeurs représentatives transmises par l'edge
 
 
 class Receiver(ABC):

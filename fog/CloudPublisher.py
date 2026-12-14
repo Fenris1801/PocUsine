@@ -14,9 +14,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import socket
 import time
 from collections import deque
 from dataclasses import asdict
+import asyncio
 
 from reporting import Report
 
@@ -26,17 +29,36 @@ log = logging.getLogger("fog.cloud")
 class CloudPublisher:
     def __init__(self, cfg: dict):
         c = cfg.get("cloud", {})
-        self.mode = c.get("mode", "log")
-        self.host = c.get("host", "")
-        self.port = int(c.get("port", 8883))
-        self.topic_base = c.get("topic_base", "usine/cloud")
+        self.mode = os.getenv("CLOUD_MODE", c.get("mode", "log"))
+        self.host = os.getenv("CLOUD_HOST", c.get("host", ""))
+        self.port = int(os.getenv("CLOUD_PORT", c.get("port", 8883)))
+        self.topic_base = os.getenv("CLOUD_TOPIC_BASE", c.get("topic_base", "usine/cloud"))
         self.buffer_max = int(c.get("buffer_max", 100000))
+        if self.mode not in {"log", "mqtt"}:
+            raise ValueError(f"mode Cloud inconnu : {self.mode!r} (attendu : log | mqtt)")
+        if self.mode == "mqtt" and not self.host:
+            raise ValueError("CLOUD_HOST ou cloud.host doit désigner le broker MQTT")
+        if self.buffer_max < 1:
+            raise ValueError("cloud.buffer_max doit être supérieur à zéro")
         self._buffer: deque[dict] = deque(maxlen=self.buffer_max)   # file store-and-forward
         self._connected = self.mode == "log"
         self._client = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._send_lock = asyncio.Lock()
 
     async def start(self) -> None:
         if self.mode == "mqtt":
+            import paho.mqtt.client as mqtt
+
+            self._loop = asyncio.get_running_loop()
+            client = mqtt.Client(
+                mqtt.CallbackAPIVersion.VERSION2,
+                client_id=f"fog-{socket.gethostname()}",
+            )
+            client.reconnect_delay_set(min_delay=1, max_delay=30)
+            client.on_connect = self._on_connect
+            client.on_disconnect = self._on_disconnect
+            self._client = client
             await self._connect()
 
     def _topic(self, kind: str, machine: str) -> str:
@@ -52,38 +74,91 @@ class CloudPublisher:
 
     async def _send(self, topic: str, payload: dict) -> None:
         """Envoie si connecté, sinon bufferise. Rejoue le buffer dès que possible."""
-        if self._connected:
-            await self._flush_buffer()
-            await self._deliver(topic, payload)
-        else:
-            self._buffer.append({"topic": topic, "payload": payload, "t": time.time()})
-            log.debug("hors ligne : %s bufferisé (%d en attente)", topic, len(self._buffer))
+        async with self._send_lock:
+            if not self._connected:
+                self._buffer_message(topic, payload)
+                return
+
+            await self._flush_buffer_locked()
+            if not self._connected:
+                self._buffer_message(topic, payload)
+                return
+
+            try:
+                await self._deliver(topic, payload)
+            except (ConnectionError, OSError, TimeoutError) as e:
+                self._connected = False
+                self._buffer_message(topic, payload)
+                log.warning("Cloud injoignable (%s), message bufferisé", e)
+
+    def _buffer_message(self, topic: str, payload: dict) -> None:
+        if len(self._buffer) == self.buffer_max:
+            log.error("buffer Cloud plein : le message le plus ancien sera perdu")
+        self._buffer.append({"topic": topic, "payload": payload, "t": time.time()})
+        log.debug("hors ligne : %s bufferisé (%d en attente)", topic, len(self._buffer))
 
     async def _flush_buffer(self) -> None:
+        async with self._send_lock:
+            await self._flush_buffer_locked()
+
+    async def _flush_buffer_locked(self) -> None:
         while self._buffer and self._connected:
-            item = self._buffer.popleft()
-            await self._deliver(item["topic"], item["payload"])
+            item = self._buffer[0]
+            try:
+                await self._deliver(item["topic"], item["payload"])
+            except (ConnectionError, OSError, TimeoutError) as e:
+                self._connected = False
+                log.warning("rejeu Cloud interrompu (%s)", e)
+                return
+            self._buffer.popleft()
             log.info("rejeu : %s", item["topic"])
 
     async def _deliver(self, topic: str, payload: dict) -> None:
         if self.mode == "log":
             log.info("CLOUD <- %s : %s", topic, json.dumps(payload, ensure_ascii=False))
             return
-        # TODO(transport) : publication MQTT réelle. Exemple paho-mqtt sur TLS :
-        #
-        #   info = self._client.publish(topic, json.dumps(payload), qos=1)
-        #   info.wait_for_publish()
-        #
-        # En cas d'échec réseau, lève ConnectionError pour repasser en bufferisation.
-        raise NotImplementedError("publication MQTT Cloud à écrire (voir cloud.py)")
+
+        if not self._connected or self._client is None:
+            raise ConnectionError("client MQTT Fog déconnecté")
+        info = self._client.publish(
+            topic, json.dumps(payload, ensure_ascii=False), qos=1
+        )
+        import paho.mqtt.client as mqtt
+        if info.rc != mqtt.MQTT_ERR_SUCCESS:
+            raise ConnectionError(f"publication MQTT refusée (code {info.rc})")
+        await asyncio.to_thread(info.wait_for_publish, 10.0)
+        if not info.is_published():
+            raise TimeoutError(f"pas d'accusé MQTT pour {topic}")
 
     async def _connect(self) -> None:
-        # TODO(transport) : connexion au broker Cloud, TLS 1.3, session persistante (§7.2).
-        #
-        #   import paho.mqtt.client as mqtt
-        #   self._client = mqtt.Client(client_id=..., clean_session=False)
-        #   self._client.tls_set(ca_certs=..., certfile=..., keyfile=...)   # auth mutuelle
-        #   self._client.connect(self.host, self.port)
-        #   self._client.loop_start()
-        #   self._connected = True
-        raise NotImplementedError("connexion Cloud à écrire (voir cloud.py)")
+        if self._client is None:
+            raise RuntimeError("client MQTT Fog non initialisé")
+        self._client.connect_async(self.host, self.port, keepalive=60)
+        self._client.loop_start()
+        log.info("connexion MQTT Cloud en cours vers %s:%d", self.host, self.port)
+
+    def _on_connect(self, client, userdata, flags, reason_code, properties) -> None:
+        if reason_code.is_failure:
+            log.error("connexion MQTT Cloud refusée : %s", reason_code)
+            self._loop.call_soon_threadsafe(self._set_connected, False)
+            return
+        log.info("connecté au broker Cloud %s:%d", self.host, self.port)
+        self._loop.call_soon_threadsafe(self._set_connected, True)
+
+    def _on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties) -> None:
+        self._loop.call_soon_threadsafe(self._set_connected, False)
+        if reason_code.is_failure:
+            log.warning("connexion MQTT Cloud interrompue : %s", reason_code)
+
+    def _set_connected(self, connected: bool) -> None:
+        self._connected = connected
+        if connected:
+            asyncio.create_task(self._flush_buffer())
+
+    async def close(self) -> None:
+        client = self._client
+        self._client = None
+        self._connected = False
+        if client is not None:
+            client.disconnect()
+            await asyncio.to_thread(client.loop_stop)

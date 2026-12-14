@@ -75,7 +75,8 @@ class _MachineSim:
                 ind = {"value": round(self.temp + random.gauss(0, 0.2), 2),
                        "slope_per_min": round(slope, 2)}
 
-        return FeatureMessage(self.machine, sensor, kind, now, quality, ind)
+        unit = "m/s^2" if kind == "vibration" else "degC"
+        return FeatureMessage(self.machine, sensor, kind, now, quality, ind, unit=unit)
 
 
 class SimulatedFeed(Receiver):

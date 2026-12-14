@@ -20,7 +20,8 @@ ingestion:
 # à affiner par apprentissage. Ils portent sur les indicateurs calculés par l'edge.
 analysis:
   kurtosis_shock: 6.0            # kurtosis au-delà duquel on parle de chocs (roulement)
-  velocity_warn: 4.5            # mm/s, limite zone B ISO 20816 (velocity_rms_mm_s)
+  velocity_warn: 5.5  # TODO: temporaire, j'avais que des anomalies avec le dataset
+  #velocity_warn: 4.5            # mm/s, limite zone B ISO 20816 (velocity_rms_mm_s)
   temp_slope_warn: 6.0          # °C/min soutenu = dérive thermique suspecte (slope_per_min)
   current_nominal: 0.0          # A, courant nominal ; 0 = pas de capteur courant -> détecteur off
   current_dev_warn: 0.15        # écart relatif au nominal

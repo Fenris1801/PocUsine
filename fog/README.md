@@ -26,13 +26,16 @@ L'edge publie **un résumé qualifié par seconde et par capteur** (produit par 
 ```python
 FeatureMessage(machine="M03", sensor="accel1", kind="vibration",
                t0=1796130612.9, quality="GOOD",
-               features={"rms": 5.1, "kurtosis": 7.2, "velocity_rms_mm_s": 6.3, "bands": [...]})
+               features={"rms": 5.1, "kurtosis": 7.2, "velocity_rms_mm_s": 6.3, "bands": [...]},
+               unit="m/s^2")
 ```
 
 `features`, c'est exactement le dict `indicators` de l'edge. Selon le capteur :
 
 - **vibration / acoustique** : `rms`, `peak`, `crest`, `kurtosis`, `dominant_hz`, `velocity_rms_mm_s` (ISO 20816), `bands` ;
 - **signal lent** (température…) : `value` (filtrée) et `slope_per_min` (pente, déjà calculée par l'edge sur 10 min).
+
+L'unité configurée sur l'Edge est transportée avec chaque résumé et ajoutée aux statistiques du rapport Cloud.
 
 L'analyse lit ces clés avec `.get()`, donc un capteur peut en fournir plus ou moins sans rien casser. La `machine` vient du **topic MQTT** (`{topic_base}/{machine}/{capteur}`), car l'edge ne la met pas dans le payload.
 
@@ -59,7 +62,7 @@ Exemple de rapport publié vers le Cloud :
 
 Comme les deux sources produisent le **même** `FeatureMessage`, passer de l'un à l'autre ne change rien au reste du Fog.
 
-Côté sortie Cloud : `cloud.mode: log` écrit les rapports dans les logs (démo), `cloud.mode: mqtt` publie réellement sur TLS (`TODO(transport)` dans [`cloud.py`](cloud.py), le jour où le broker Cloud existe).
+Côté sortie Cloud, `cloud.mode: mqtt` publie les rapports et événements en QoS 1 sur `{topic_base}/{agregats|evenements}/{machine}`. Le Compose utilise le broker Mosquitto local en clair pour le PoC ; TLS et certificats restent à configurer pour la production. Le buffer de rejeu est en mémoire, pas sur disque.
 
 ## L'analyse en bref
 
@@ -103,11 +106,14 @@ Variables d'environnement : `CONFIG`, `SOURCE`, `LOG_LEVEL` (`DEBUG` pour voir l
 Les deux côtés sont branchés. Depuis la racine du projet :
 
 ```bash
-docker compose up --build        # motor-bench -> edge (publie MQTT) -> mosquitto -> fog -> cloud (log)
+docker compose up --build        # motor-bench -> edge -> Mosquitto -> fog -> cloud -> MongoDB
 ```
 
 - l'edge traite et publie ses résumés via [`edge/sink.py`](../edge/sink.py) sur `usine/ligne1/M01/{capteur}/features` ;
-- le Fog (`SOURCE=mqtt`) s'y abonne, analyse et sort les rapports.
+- le Fog (`SOURCE=mqtt`) s'y abonne, analyse et publie les rapports sur `usine/cloud/{agregats|evenements}/M01` ;
+- le Cloud (`SOURCE=mqtt`) les reçoit, dédoublonne et enregistre chaque agrégat dans la collection MongoDB `pocusine.aggregates` ; les événements sont conservés dans les logs ;
+- le volume Docker `mongodb-data` persiste la base entre redémarrages des conteneurs (`docker compose down -v` le supprime).
+- le tableau de bord Cloud est disponible sur [`http://localhost:8080`](http://localhost:8080) et actualise l'état des machines toutes les 5 secondes ; les graphes par capteur sont repliés par défaut et tracent les moyennes des 60 dernières fenêtres.
 
 Pour déboguer le flux brut sur le broker : `mosquitto_sub -h localhost -t 'usine/#' -v`.
 

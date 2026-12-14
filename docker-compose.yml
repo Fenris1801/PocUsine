@@ -49,9 +49,43 @@ services:
       - mosquitto
     environment:
       - SOURCE=mqtt              # chemin réel ; SOURCE=simulated pour le faux edge
+      - CLOUD_MODE=mqtt           # publie les rapports vers le Cloud via Mosquitto
+      - CLOUD_HOST=mosquitto
+      - CLOUD_PORT=1883
       - LOG_LEVEL=INFO           # DEBUG pour voir chaque message reçu
     # volumes:
     #   - ./fog/config.yaml:/app/config.yaml:ro
+
+  # Cloud : reçoit les rapports du Fog, stocke les agrégats dans MongoDB et logue les événements.
+  cloud:
+    build: ./cloud
+    depends_on:
+      mosquitto:
+        condition: service_started
+      mongodb:
+        condition: service_healthy
+    environment:
+      - SOURCE=mqtt
+      - STORAGE_MODE=mongodb  # | log
+      - MONGODB_URI=mongodb://mongodb:27017
+      - MONGODB_DATABASE=pocusine
+      - MONGODB_AGGREGATES_COLLECTION=aggregates
+      - WEB_HOST=0.0.0.0
+      - WEB_PORT=8080
+      - LOG_LEVEL=INFO
+    ports:
+      - "127.0.0.1:8080:8080"   # interface de monitoring Cloud, locale à la machine
+
+  # Base de données des agrégats du Cloud (volume persistant).
+  mongodb:
+    image: mongo:7.0
+    volumes:
+      - mongodb-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   # Broker MQTT local hébergé sur le Fog : transporte les résumés edge -> Fog.
   mosquitto:
@@ -60,3 +94,6 @@ services:
       - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
     ports:
       - "1883:1883"              # accessible depuis l'hôte (ex. mosquitto_sub pour déboguer)
+
+volumes:
+  mongodb-data:

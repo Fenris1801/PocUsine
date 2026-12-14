@@ -25,7 +25,7 @@ from pathlib import Path
 import yaml
 
 from analysis import Analyzer
-from fog.CloudPublisher import CloudPublisher
+from CloudPublisher import CloudPublisher
 from ingestion import FeatureMessage, build_receiver
 from reporting import Reporter
 
